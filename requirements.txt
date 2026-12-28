@@ -1,1 +1,2 @@
-pygame==2.2.0
+numpy
+pygame-ce
