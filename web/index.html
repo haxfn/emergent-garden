@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Emergent Garden</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="Particles of five colors pull and push each other, and creatures appear. Change the rules while they live.">
+
+    <!-- for sharing -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Emergent Garden">
+    <meta property="og:description" content="Particles of five colors pull and push each other, and creatures appear. Change the rules while they live.">
+    <meta property="og:url" content="https://haxfn.pages.dev/emergent-garden/">
+    <meta property="og:image" content="https://haxfn.pages.dev/emergent-garden/preview.png">
+    <meta property="og:image:alt" content="Small creatures made of colored particles, with trails where they have been">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:site" content="@0haxfn">
+    <link rel="canonical" href="https://haxfn.pages.dev/emergent-garden/">
+    <link rel="shortcut icon" href="https://haxfn.pages.dev/favicon_lncumn.ico">
+
+    <style>
+      :root {
+        color-scheme: dark;
+        --page: #000000;
+        --ink: #e8ebf1;
+        --soft: #9aa2b1;
+        --panel: rgba(18, 20, 26, 0.88);
+        --edge: rgba(255, 255, 255, 0.14);
+        --hover: rgba(255, 255, 255, 0.09);
+        --accent: #1fc8a0;
+        --on-accent: #02130e;
+        --red: #ff4a5e; --yellow: #ffc935; --green: #1fc8a0; --blue: #6a8bff; --white: #f3f5fa;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --page: #ffffff;
+        --ink: #1d212a;
+        --soft: #5b6270;
+        --panel: rgba(255, 255, 255, 0.92);
+        --edge: rgba(20, 26, 40, 0.18);
+        --hover: rgba(20, 26, 40, 0.07);
+        --accent: #007a64;
+        --on-accent: #ffffff;
+        --red: #d0104c; --yellow: #c48600; --green: #00a88a; --blue: #2f62d9; --white: #1d212a;
+      }
+
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; overflow: hidden; background: var(--page); }
+      body { color: var(--ink); font: 14px/1.4 Iosevka, ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+      #canvas {
+        display: block; position: fixed; inset: 0;
+        width: 100% !important; height: 100% !important;
+        cursor: grab; touch-action: none; outline: none;
+      }
+
+      button, select, input { font: inherit; color: inherit; }
+      button, select {
+        min-height: 36px; padding: 0 12px; cursor: pointer;
+        background: var(--panel); border: 1px solid var(--edge); border-radius: 8px;
+      }
+      button:hover, select:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
+      button[aria-pressed="true"], button[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+      #canvas.held { cursor: grabbing; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+      .bar { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; z-index: 2; }
+      .title { position: fixed; top: 12px; left: 12px; z-index: 1; padding: 0 10px; line-height: 36px; background: var(--panel); border-radius: 8px; white-space: nowrap; }
+      .about { color: var(--soft); text-underline-offset: 3px; }
+      .about:hover { color: var(--ink); }
+
+      #hint {
+        position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+        width: max-content; max-width: calc(100% - 28px); margin: 0; text-align: center;
+        padding: 6px 12px; border-radius: 8px; background: var(--panel);
+        color: var(--soft); pointer-events: none; transition: opacity 0.6s;
+      }
+      #hint.gone { opacity: 0; }
+
+      #menu {
+        position: fixed; top: 60px; right: 12px; z-index: 2;
+        width: 300px; max-height: calc(100% - 72px); overflow-y: auto; overscroll-behavior: contain;
+        padding: 14px 16px 16px; background: var(--panel);
+        border: 1px solid var(--edge); border-radius: 12px; backdrop-filter: blur(8px);
+      }
+      #menu[hidden] { display: none; }
+      .row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px; margin-bottom: 12px; }
+      .row output { color: var(--accent); font-variant-numeric: tabular-nums; }
+      .row input[type="range"] { grid-column: 1 / -1; width: 100%; height: 22px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+      .row select { background: transparent; max-width: 170px; }
+      .row select option { background: var(--page); color: var(--ink); }
+
+      fieldset { margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+      fieldset.choice { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+      fieldset.choice legend { float: left; padding: 0; }
+      .options { display: flex; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; }
+      .options label { position: relative; cursor: pointer; }
+      .options input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+      .options span { display: block; padding: 6px 10px; }
+      .options label:hover span { background: var(--hover); }
+      .options input:checked + span { background: var(--accent); color: var(--on-accent); }
+      .options input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: -3px; }
+
+      /* the rules: a full circle pulls, an empty one pushes, and the size is how strong */
+      #rules { width: 100%; margin: 2px 0 8px; border-spacing: 0; table-layout: fixed; }
+      #rules th, #rules td { padding: 0; height: 34px; text-align: center; }
+      #rules thead th { height: 24px; }
+      #rules i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--dot); vertical-align: middle; }
+      #rules button { display: grid; place-items: center; width: 100%; min-height: 32px; padding: 0; background: transparent; border-color: transparent; }
+      #rules button:hover { background: var(--hover); }
+      #rules button[aria-pressed="true"] { border-color: var(--accent); }
+      #rules b { width: var(--size); height: var(--size); border-radius: 50%; background: var(--dot); }
+      #rules .push b { background: transparent; border: 2px solid var(--dot); }
+      #says { min-height: 2.8em; margin: 0 0 12px; color: var(--soft); }
+      .note { margin: 0; color: var(--soft); font-size: 12px; }
+
+      .end { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+      .end button { flex: 1 1 auto; background: transparent; }
+
+      /* on a phone the menu sits at the bottom, with the graph still in view */
+      @media (max-width: 560px) {
+        #menu { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 52%; }
+        .options span { padding: 8px 10px; }
+      }
+      /* no space for all of the buttons */
+      @media (max-width: 480px) { #fullscreen { display: none; } }
+      @media (prefers-reduced-motion: reduce) { #hint { transition: none; } }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" role="img" aria-label="Particles of up to five colors, which pull and push each other" oncontextmenu="event.preventDefault()"></canvas>
+
+    <div class="title"><a class="about" id="about" href="https://haxfn.pages.dev/projects/emergent-garden/">Emergent Garden</a></div>
+    <div class="bar">
+      <button type="button" id="pause" aria-pressed="false">Pause</button>
+      <button type="button" id="fullscreen" aria-pressed="false">Full screen</button>
+      <button type="button" id="menu-button" aria-expanded="false" aria-controls="menu">Menu</button>
+    </div>
+
+    <form id="menu" aria-label="Settings" hidden>
+      <div class="row">
+        <label for="preset">Rules</label>
+        <select id="preset">
+          <option value="wanderers">Wanderers</option>
+          <option value="cells">Cells</option>
+          <option value="crystals">Crystals</option>
+          <option value="own" disabled>My own</option>
+        </select>
+      </div>
+      <p class="note">Each row is a color that moves, and each column what it feels. A full circle is a pull, an empty one a push</p>
+      <table id="rules" aria-label="The rules"></table>
+      <div class="row">
+        <label for="force" id="pair">Force</label><output for="force"></output>
+        <input type="range" id="force" min="-1" max="1" step="0.05">
+      </div>
+      <p id="says" aria-live="polite"></p>
+      <div class="row">
+        <label for="speed">Speed</label><output for="speed"></output>
+        <input type="range" id="speed" min="1" max="12" step="1">
+      </div>
+      <div class="row">
+        <label for="count">Particles of each color</label><output for="count"></output>
+        <input type="range" id="count" min="10" max="200" step="10">
+      </div>
+      <div class="row">
+        <label for="colors">Colors</label><output for="colors"></output>
+        <input type="range" id="colors" min="1" max="5" step="1">
+      </div>
+      <div class="row">
+        <label for="reach">How far they feel</label><output for="reach"></output>
+        <input type="range" id="reach" min="30" max="200" step="10">
+      </div>
+      <div class="row">
+        <label for="friction">Friction</label><output for="friction"></output>
+        <input type="range" id="friction" min="0.2" max="4" step="0.1">
+      </div>
+      <div class="row">
+        <label for="wall">Bounce of the walls</label><output for="wall"></output>
+        <input type="range" id="wall" min="0" max="3" step="0.5">
+      </div>
+      <div class="row">
+        <label for="trails">Trails</label><output for="trails"></output>
+        <input type="range" id="trails" min="0" max="8" step="1">
+      </div>
+      <fieldset class="choice">
+        <legend>Your hand</legend>
+        <div class="options">
+          <label><input type="radio" name="hand" value="pull"><span>Pulls</span></label>
+          <label><input type="radio" name="hand" value="push"><span>Pushes</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="choice">
+        <legend>Theme</legend>
+        <div class="options">
+          <label><input type="radio" name="theme" value="auto"><span>Auto</span></label>
+          <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+          <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+        </div>
+      </fieldset>
+      <div class="end">
+        <button type="button" id="restart">Restart</button>
+        <button type="button" id="random">Random rules</button>
+        <button type="button" id="reset">Reset to defaults</button>
+      </div>
+    </form>
+
+    <p id="hint" role="status">Loading Python, 10 MB the first time…</p>
+
+    <script type="module">
+      const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
+
+      let maxPixels = 2.1e6; // of the canvas, less if this device is too slow
+
+      const DEFAULTS = {
+        preset: 'wanderers', rules: [], colors: 4, count: 100, speed: 6, reach: 100,
+        friction: 0.9, wall: 1, trails: 2, hand: 'pull', theme: 'auto',
+      }; // the rules are a list of rows, and empty if they are those of the preset
+      const STORE = 'emergent-garden:settings';
+      const HINT = 'Hold and drag to pull the particles. The rules are in the menu';
+      const HAND = 0.35; // how strong it is
+      const NAMES = ['red', 'yellow', 'green', 'blue', 'white'];
+      const get = (id) => document.getElementById(id);
+      const canvas = get('canvas'), menu = get('menu'), hint = get('hint');
+
+      let settings = { ...DEFAULTS };
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORE)) || {};
+        for (const key in DEFAULTS)
+          if (typeof saved[key] === typeof DEFAULTS[key]) settings[key] = saved[key];
+      } catch { /* nothing saved, or not allowed to look */ }
+      const save = () => {
+        try { localStorage.setItem(STORE, JSON.stringify(settings)); } catch { /* same */ }
+      };
+
+      let game = null, paused = false; // the Game object of src/game.py, once it is there
+      let presets = null, picked = [0, 1]; // the sets of rules in src/constants.py, and the rule that the slider changes
+
+      // ---- theme: follows the page around this one, then the site, then the device
+      const deviceLight = matchMedia('(prefers-color-scheme: light)');
+      function outerBody() {
+        try { return window.parent !== window ? window.parent.document.body : null; }
+        catch { return null; } // a page from somewhere else
+      }
+      function isLight() {
+        if (settings.theme !== 'auto') return settings.theme === 'light';
+        const outer = outerBody();
+        if (outer?.classList.contains('quarto-dark')) return false;
+        if (outer?.classList.contains('quarto-light')) return true;
+        try {
+          const site = localStorage.getItem('quarto-color-scheme');
+          if (site) return site !== 'alternate';
+        } catch { /* not allowed to look */ }
+        return deviceLight.matches;
+      }
+      function applyTheme() {
+        document.documentElement.dataset.theme = isLight() ? 'light' : 'dark';
+        game?.set_light(isLight());
+      }
+      deviceLight.addEventListener('change', applyTheme);
+      if (outerBody())
+        new MutationObserver(applyTheme).observe(outerBody(), { attributes: true, attributeFilter: ['class'] });
+
+      // ---- settings to the page, and to the Python code
+      const CHOICES = ['hand', 'theme'];
+      const SLIDERS = {
+        speed: (n) => (n < 12 ? `${n} rounds/s` : 'fastest'), count: String, colors: String, reach: String,
+        friction: (n) => n.toFixed(1), wall: (n) => `×${n}`, trails: (n) => (n ? `${n} s` : 'off'),
+      };
+      const rules = () => (settings.rules.length ? settings.rules : presets?.[settings.preset].rules);
+      const nameOf = (color) => (NAMES[color] === 'white' && isLight() ? 'black' : NAMES[color]); // as it looks
+
+      function show() {
+        for (const id in SLIDERS) {
+          get(id).value = settings[id];
+          document.querySelector(`output[for="${id}"]`).value = SLIDERS[id](settings[id]);
+        }
+        for (const name of CHOICES)
+          menu.querySelector(`input[name="${name}"][value="${settings[name]}"]`).checked = true;
+        get('preset').value = settings.rules.length ? 'own' : settings.preset;
+        get('pause').setAttribute('aria-pressed', paused);
+        if (rules()) showRules();
+      }
+
+      const capital = (text) => text[0].toUpperCase() + text.slice(1);
+      // What two colors do to each other, in words
+      function sentence(one, other) {
+        const force = rules()[one][other], back = rules()[other][one];
+        const [a, b] = [nameOf(one), nameOf(other)];
+        const A = capital(a);
+        if (one === other)
+          return force === 0 ? `${A} does not feel itself` : `${A} ${force < 0 ? 'holds together' : 'falls apart'}`;
+        if (force === 0) return `${A} does not feel ${b}`;
+        if (force < 0) return `${A} is pulled by ${b}` + (back > 0 ? `, which runs away. So ${a} chases ${b}` : back < 0 ? ', and the other way round' : '');
+        return `${A} runs away from ${b}` + (back < 0 ? `, which comes after it. So ${b} chases ${a}` : back > 0 ? ', and the other way round' : '');
+      }
+
+      const table = get('rules');
+      function showRules() {
+        const n = settings.colors, colors = NAMES.slice(0, n);
+        picked = picked.map((color) => Math.min(color, n - 1));
+        if (table.tBodies[0]?.rows.length !== n) {
+          const dot = (name) => `<i style="--dot: var(--${name})"></i>`;
+          table.innerHTML = `<thead><tr><td></td>${colors.map((name) => `<th scope="col">${dot(name)}</th>`).join('')}</tr></thead><tbody>`
+            + colors.map((name, one) => `<tr><th scope="row">${dot(name)}</th>`
+              + colors.map((_, other) => `<td><button type="button" data-one="${one}" data-other="${other}"><b style="--dot: var(--${name})"></b></button></td>`).join('') + '</tr>').join('')
+            + '</tbody>';
+        }
+        for (const button of table.querySelectorAll('button')) {
+          const one = Number(button.dataset.one), other = Number(button.dataset.other);
+          const force = rules()[one][other];
+          button.classList.toggle('push', force > 0);
+          button.firstElementChild.style.setProperty('--size', force ? `${6 + 18 * Math.sqrt(Math.abs(force))}px` : '2px');
+          button.setAttribute('aria-pressed', one === picked[0] && other === picked[1]);
+          button.setAttribute('aria-label', `${nameOf(one)} feels ${nameOf(other)}: ${force}`);
+        }
+        const [one, other] = picked, force = rules()[one][other];
+        get('pair').textContent = capital(`${nameOf(one)} feels ${nameOf(other)}`);
+        get('force').value = force;
+        document.querySelector('output[for="force"]').value = `${force < 0 ? 'pull' : force > 0 ? 'push' : ''} ${Math.abs(force)}`;
+        get('says').textContent = sentence(one, other);
+      }
+      table.addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        picked = [Number(button.dataset.one), Number(button.dataset.other)];
+        show();
+      });
+      get('force').addEventListener('input', () => {
+        const changed = rules().map((row) => [...row]);
+        changed[picked[0]][picked[1]] = Number(get('force').value);
+        change('rules', changed);
+      });
+
+      const applyPhysics = () => game?.set_physics(settings.reach, 1 - settings.friction / 1000, settings.wall);
+      const applyCount = () => game?.set_count(settings.colors, settings.count);
+      const applyRules = () => rules()?.forEach((row, one) => row.forEach((force, other) => game?.set_rule(one, other, force)));
+      const apply = {
+        colors: applyCount,
+        count: applyCount,
+        rules: applyRules,
+        preset: applyRules,
+        reach: applyPhysics,
+        friction: applyPhysics,
+        wall: applyPhysics,
+        speed: () => game?.set_speed(settings.speed),
+        trails: () => game?.set_trails(settings.trails),
+        hand: () => {},
+        theme: applyTheme,
+      };
+      function change(key, value) {
+        if (settings[key] === value) return;
+        settings[key] = value;
+        apply[key]();
+        save();
+        show();
+      }
+
+      // A set of rules also comes with the number of colors, and the walls it was made for
+      function choosePreset(name) {
+        settings.rules = [];
+        settings.preset = name;
+        if (presets) [settings.colors, settings.wall] = [presets[name].colors, presets[name].heat];
+        applyCount(); applyRules(); applyPhysics();
+        save();
+        show();
+      }
+      const randomRules = () => change('rules',
+        NAMES.map(() => NAMES.map(() => Math.round(Math.random() * 28 - 14) / 20)));
+
+      get('preset').addEventListener('change', () => choosePreset(get('preset').value));
+      const limited = (id, value) => Math.min(get(id).max, Math.max(get(id).min, value));
+      for (const id in SLIDERS)
+        get(id).addEventListener('input', () => change(id, Number(get(id).value)));
+      for (const name of CHOICES)
+        for (const input of menu.querySelectorAll(`input[name="${name}"]`))
+          input.addEventListener('change', () => change(name, input.value));
+      menu.addEventListener('submit', (event) => event.preventDefault());
+
+      // ---- buttons
+      function toggleMenu(open = menu.hidden) {
+        menu.hidden = !open;
+        get('menu-button').setAttribute('aria-expanded', open);
+      }
+      function togglePause(value = !paused) {
+        paused = value;
+        game?.set_paused(paused);
+        show();
+      }
+      const restart = () => { game?.restart(); togglePause(false); };
+      const toggleFullscreen = () => (document.fullscreenElement
+        ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+      ).catch(() => {}); // the browser may refuse
+      get('menu-button').addEventListener('click', () => toggleMenu());
+      get('pause').addEventListener('click', () => togglePause());
+      get('restart').addEventListener('click', restart);
+      get('random').addEventListener('click', randomRules);
+      get('reset').addEventListener('click', () => {
+        for (const key in DEFAULTS) if (key !== 'rules') change(key, DEFAULTS[key]);
+        choosePreset(DEFAULTS.preset);
+        togglePause(false);
+      });
+      if (document.fullscreenEnabled) get('fullscreen').addEventListener('click', toggleFullscreen);
+      else get('fullscreen').remove(); // iPhones do not have it
+      document.addEventListener('fullscreenchange', () =>
+        get('fullscreen')?.setAttribute('aria-pressed', !!document.fullscreenElement));
+
+      // ---- keys, the same as on the desktop
+      const move = (id, by) => change(id, limited(id, settings[id] + by));
+      const KEYS = {
+        1: () => choosePreset('wanderers'),
+        2: () => choosePreset('cells'),
+        3: () => choosePreset('crystals'),
+        n: randomRules,
+        r: restart,
+        arrowup: () => move('speed', 1),
+        arrowdown: () => move('speed', -1),
+        arrowright: () => move('count', 10),
+        arrowleft: () => move('count', -10),
+        t: () => change('trails', settings.trails ? 0 : DEFAULTS.trails),
+        l: () => { change('theme', isLight() ? 'dark' : 'light'); },
+        m: () => toggleMenu(),
+        ' ': () => togglePause(),
+        escape: () => { if (!menu.hidden) { toggleMenu(false); get('menu-button').focus(); } },
+      };
+      for (const type of ['keydown', 'keypress', 'keyup'])
+        window.addEventListener(type, (event) => {
+          // keeps keys away from SDL, which would take all of them
+          event.stopImmediatePropagation();
+          if (type !== 'keydown' || event.ctrlKey || event.metaKey || event.altKey) return;
+          const control = event.target.closest?.('button, input, select, a');
+          const key = event.key.toLowerCase();
+          if (key === ' ' && control) return;             // presses the button
+          if (control?.matches('input, select') && key.startsWith('arrow')) return; // moves the slider
+          if (control?.matches('select')) return;           // looks for a name
+          if (KEYS[key]) { KEYS[key](); event.preventDefault(); }
+        }, true);
+
+      // ---- the hand, which is the mouse or a finger. The right button does the opposite
+      let ratio = 1; // pixels of the canvas for one of the page
+      canvas.addEventListener('pointerdown', (event) => {
+        if (!game || !event.isPrimary) return;
+        hint.classList.add('gone');
+        canvas.setPointerCapture(event.pointerId);
+        canvas.classList.add('held');
+        const pulls = (settings.hand === 'pull') !== (event.button === 2);
+        game.press(event.clientX * ratio, event.clientY * ratio, pulls ? HAND : -HAND);
+      });
+      canvas.addEventListener('pointermove', (event) => {
+        if (event.isPrimary) game?.drag(event.clientX * ratio, event.clientY * ratio);
+      });
+      for (const type of ['pointerup', 'pointercancel'])
+        canvas.addEventListener(type, (event) => {
+          if (!event.isPrimary) return;
+          canvas.classList.remove('held');
+          game?.release();
+        });
+
+      // GitHub Pages has only the app, everywhere else the page about it is next to it
+      if (!location.hostname.endsWith('.github.io')) get('about').href = '/projects/emergent-garden/';
+
+      // in a frame on another page, the link has to open outside of the frame
+      if (window.parent !== window) {
+        get('about').href = location.href;
+        get('about').textContent = 'New tab';
+        get('about').target = '_blank';
+      }
+
+      function say(text) { hint.classList.remove('gone'); hint.textContent = text; }
+
+      // ---- the browser says when it is time for the next frame, and never while out of sight
+      let inSight = true, waiting = null, resize = null;
+      let last = 0, frames = -120, time = 0; // the first two seconds do not count
+      const nextFrame = () => new Promise((resolve) => {
+        // Every two seconds, looks if it was smooth, and takes fewer pixels if not
+        const now = performance.now(), passed = now - last;
+        last = now;
+        if (passed < 200) { frames++; if (frames > 0) time += passed; } // longer was a break
+        if (frames >= 120) {
+          if (time / frames > 19 && maxPixels > 5e5) { maxPixels *= 0.7; resize(); }
+          frames = time = 0;
+        }
+        if (inSight) requestAnimationFrame(resolve);
+        else waiting = resolve;
+      });
+      new IntersectionObserver(([entry]) => {
+        inSight = entry.isIntersecting;
+        if (inSight && waiting) { requestAnimationFrame(waiting); waiting = null; }
+      }).observe(canvas);
+
+      async function start() {
+        const files = fetch('app.zip').then((response) => {
+          if (!response.ok) throw new Error(`app.zip: ${response.status}`);
+          return response.arrayBuffer();
+        });
+        const { loadPyodide } = await import(`${PYODIDE}pyodide.mjs`);
+        const python = await loadPyodide({ packages: ['numpy', 'pygame-ce'], stdout: () => {} });
+        python.canvas.setCanvas2D(canvas);
+        python.unpackArchive(await files, 'zip');
+
+        // as sharp as the screen, up to the number of pixels where it is still smooth
+        const size = () => {
+          ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(maxPixels / (innerWidth * innerHeight + 1)));
+          return [Math.max(1, Math.round(innerWidth * ratio)), Math.max(1, Math.round(innerHeight * ratio)), ratio];
+        };
+        game = python.pyimport('src.game').Game(...size());
+        presets = JSON.parse(game.presets());
+        for (const run of new Set(Object.values(apply))) run();
+        show();
+        resize = () => game.set_size(...size());
+        window.addEventListener('resize', resize);
+        say(HINT);
+        setTimeout(() => hint.classList.add('gone'), 7000);
+        await game.run(nextFrame);
+      }
+
+      applyTheme();
+      show();
+      start().catch((error) => {
+        console.error(error);
+        say('This could not start. It needs a recent browser, and an internet connection.');
+      });
+    </script>
+  </body>
+</html>
